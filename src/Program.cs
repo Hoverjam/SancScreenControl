@@ -10,30 +10,30 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace SancBrightness
+[assembly: AssemblyTitle("SANC 便携屏控制")]
+[assembly: AssemblyProduct("SANC 便携屏控制")]
+[assembly: AssemblyDescription("SANC 便携屏亮度、音量、对比度、色彩预设控制与后台自动恢复工具")]
+[assembly: AssemblyCompany("Hoverjam")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyInformationalVersion("v1.2.0")]
+
+namespace SancScreenControl
 {
     internal static class Config
     {
-        public const int Unset = -1;
         public static int Target = 45;
         public static bool AutoStart = false;
+        public static int Contrast = 50;
+        public static int Volume = 100;
+        public static int Preset = 5;
 
-        // -1 表示该项尚未在程序里设置过，后台恢复时不会主动干预
-        public static int Contrast = Unset;
-        public static int Volume = Unset;
-        public static int Preset = Unset;
-        public static int RGain = Unset;
-        public static int GGain = Unset;
-        public static int BGain = Unset;
-        public static int RBlack = Unset;
-        public static int GBlack = Unset;
-        public static int BBlack = Unset;
-        public static int Sharpness = Unset;
-
-        static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancBrightness");
+        static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancScreenControl");
         static readonly string FilePath = Path.Combine(Dir, "config.ini");
+        static readonly string LegacyFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancBrightness", "config.ini");
         const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string RunValueName = "SancBrightness";
+        const string RunValueName = "SancScreenControl";
+        const string LegacyRunValueName = "SancBrightness";
 
         public static int GetTarget(byte code)
         {
@@ -43,14 +43,7 @@ namespace SancBrightness
                 case 0x12: return Contrast;
                 case 0x62: return Volume;
                 case 0x14: return Preset;
-                case 0x16: return RGain;
-                case 0x18: return GGain;
-                case 0x1A: return BGain;
-                case 0x6C: return RBlack;
-                case 0x6E: return GBlack;
-                case 0x70: return BBlack;
-                case 0x87: return Sharpness;
-                default: return Unset;
+                default: return 0;
             }
         }
 
@@ -61,14 +54,9 @@ namespace SancBrightness
                 case 0x10: Target = Clamp(value, 0, 100); break;
                 case 0x12: Contrast = Clamp(value, 0, 100); break;
                 case 0x62: Volume = Clamp(value, 0, 100); break;
-                case 0x14: Preset = value; break;
-                case 0x16: RGain = Clamp(value, 0, 100); break;
-                case 0x18: GGain = Clamp(value, 0, 100); break;
-                case 0x1A: BGain = Clamp(value, 0, 100); break;
-                case 0x6C: RBlack = Clamp(value, 0, 100); break;
-                case 0x6E: GBlack = Clamp(value, 0, 100); break;
-                case 0x70: BBlack = Clamp(value, 0, 100); break;
-                case 0x87: Sharpness = Clamp(value, 0, 100); break;
+                case 0x14:
+                    if (value == 5 || value == 8 || value == 11) Preset = value;
+                    break;
                 default: return;
             }
             Save();
@@ -81,7 +69,7 @@ namespace SancBrightness
             return value;
         }
 
-        static int ReadInt(string k, string v, int current, int min, int max)
+        static int ReadInt(string v, int current, int min, int max)
         {
             int t;
             if (int.TryParse(v, out t) && t >= min && t <= max) return t;
@@ -92,26 +80,24 @@ namespace SancBrightness
         {
             try
             {
-                if (File.Exists(FilePath))
+                string path = File.Exists(FilePath) ? FilePath : (File.Exists(LegacyFilePath) ? LegacyFilePath : null);
+                if (path != null)
                 {
-                    foreach (string line in File.ReadAllLines(FilePath))
+                    foreach (string line in File.ReadAllLines(path))
                     {
                         int idx = line.IndexOf('=');
                         if (idx <= 0) continue;
                         string k = line.Substring(0, idx).Trim();
                         string v = line.Substring(idx + 1).Trim();
-                        if (k == "target") Target = ReadInt(k, v, Target, 0, 100);
+                        if (k == "target") Target = ReadInt(v, Target, 0, 100);
                         else if (k == "auto") AutoStart = (v == "1");
-                        else if (k == "contrast") Contrast = ReadInt(k, v, Contrast, 0, 100);
-                        else if (k == "volume") Volume = ReadInt(k, v, Volume, 0, 100);
-                        else if (k == "preset") Preset = ReadInt(k, v, Preset, 0, 255);
-                        else if (k == "rgain") RGain = ReadInt(k, v, RGain, 0, 100);
-                        else if (k == "ggain") GGain = ReadInt(k, v, GGain, 0, 100);
-                        else if (k == "bgain") BGain = ReadInt(k, v, BGain, 0, 100);
-                        else if (k == "rblack") RBlack = ReadInt(k, v, RBlack, 0, 100);
-                        else if (k == "gblack") GBlack = ReadInt(k, v, GBlack, 0, 100);
-                        else if (k == "bblack") BBlack = ReadInt(k, v, BBlack, 0, 100);
-                        else if (k == "sharp") Sharpness = ReadInt(k, v, Sharpness, 0, 100);
+                        else if (k == "contrast") Contrast = ReadInt(v, Contrast, 0, 100);
+                        else if (k == "volume") Volume = ReadInt(v, Volume, 0, 100);
+                        else if (k == "preset")
+                        {
+                            int p;
+                            if (int.TryParse(v, out p) && (p == 5 || p == 8 || p == 11)) Preset = p;
+                        }
                     }
                 }
             }
@@ -129,13 +115,6 @@ namespace SancBrightness
                 sb.AppendLine("contrast=" + Contrast);
                 sb.AppendLine("volume=" + Volume);
                 sb.AppendLine("preset=" + Preset);
-                sb.AppendLine("rgain=" + RGain);
-                sb.AppendLine("ggain=" + GGain);
-                sb.AppendLine("bgain=" + BGain);
-                sb.AppendLine("rblack=" + RBlack);
-                sb.AppendLine("gblack=" + GBlack);
-                sb.AppendLine("bblack=" + BBlack);
-                sb.AppendLine("sharp=" + Sharpness);
                 File.WriteAllText(FilePath, sb.ToString(), Encoding.UTF8);
             }
             catch { }
@@ -148,6 +127,8 @@ namespace SancBrightness
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
                 {
                     if (key == null) return;
+                    if (key.GetValue(LegacyRunValueName) != null)
+                        key.DeleteValue(LegacyRunValueName, false);
                     if (AutoStart)
                         key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --tray", RegistryValueKind.String);
                     else if (key.GetValue(RunValueName) != null)
@@ -160,10 +141,7 @@ namespace SancBrightness
 
     internal static class RtdDdc
     {
-        public static readonly byte[] AllCodes = new byte[]
-        {
-            0x10, 0x12, 0x62, 0x14, 0x16, 0x18, 0x1A, 0x6C, 0x6E, 0x70, 0x87
-        };
+        public static readonly byte[] AllCodes = new byte[] { 0x10, 0x12, 0x62, 0x14 };
 
         public sealed class MonitorState
         {
@@ -200,7 +178,6 @@ namespace SancBrightness
         [DllImport("dxva2.dll", SetLastError = true)] static extern bool SetVCPFeature(IntPtr hMon, byte code, uint val);
         [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitors(uint count, PHYSICAL_MONITOR[] arr);
 
-        // 用 EDID 硬件 ID 匹配这台 SANC（SAC1560），比查询 DDC 能力字符串快很多
         static bool IsTargetMonitor(string gdiDevice)
         {
             DISPLAY_DEVICE dd = new DISPLAY_DEVICE();
@@ -230,7 +207,7 @@ namespace SancBrightness
             }, IntPtr.Zero);
         }
 
-        public static bool TryRead(out int brightness, out int max, out string device)
+        public static bool TryReadBrightness(out int brightness, out int max, out string device)
         {
             int curOut = -1, maxOut = 100;
             string devOut = "";
@@ -306,36 +283,24 @@ namespace SancBrightness
             return ok;
         }
 
-        public static bool SetAll(int value, out int okCount)
-        {
-            int ok = 0;
-            ForEachRtd((dev, h) =>
-            {
-                if (SetVCPFeature(h, 0x10, (uint)value)) ok++;
-            });
-            okCount = ok;
-            return ok > 0;
-        }
-
-        public static void BuildManagedBatch(MonitorState st, List<byte> codes, List<int> values)
+        public static void BuildRestoreBatch(MonitorState st, List<byte> codes, List<int> values)
         {
             foreach (byte code in AllCodes)
             {
+                if (!st.Has[code]) continue;
                 int target = Config.GetTarget(code);
-                if (target < 0 || !st.Has[code] || st.Cur[code] == target) continue;
-                if (code == 0x14 && target != 5 && target != 8 && target != 11) continue;
+                if (st.Cur[code] == target) continue;
                 codes.Add(code);
                 values.Add(target);
             }
         }
 
-        public static bool AllManagedApplied(MonitorState st)
+        public static bool AllApplied(MonitorState st)
         {
             foreach (byte code in AllCodes)
             {
-                int target = Config.GetTarget(code);
-                if (target < 0 || !st.Has[code]) continue;
-                if (st.Cur[code] != target) return false;
+                if (!st.Has[code]) continue;
+                if (st.Cur[code] != Config.GetTarget(code)) return false;
             }
             return true;
         }
@@ -348,7 +313,7 @@ namespace SancBrightness
             try
             {
                 Assembly asm = Assembly.GetExecutingAssembly();
-                using (Stream s = asm.GetManifestResourceStream("SancBrightness.app.ico"))
+                using (Stream s = asm.GetManifestResourceStream("SancScreenControl.app.ico"))
                 {
                     if (s != null)
                     {
@@ -377,10 +342,13 @@ namespace SancBrightness
 
         ToolStripMenuItem openItem;
         ToolStripMenuItem statusItem;
+        ToolStripMenuItem volumeStatusItem;
         ToolStripMenuItem applyItem;
         ToolStripMenuItem refreshItem;
         ToolStripMenuItem plusItem;
         ToolStripMenuItem minusItem;
+        ToolStripMenuItem volPlusItem;
+        ToolStripMenuItem volMinusItem;
         ToolStripMenuItem autoItem;
         ToolStripMenuItem exitItem;
 
@@ -416,12 +384,13 @@ namespace SancBrightness
         public int FeatureMax(byte code)
         {
             if (fullState != null && fullState.Has[code] && fullState.Max[code] > 0) return fullState.Max[code];
-            return code == 0x87 ? 4 : 100;
+            return 100;
         }
 
         public TrayContext(bool startHidden)
         {
             Config.Load();
+            Config.Save();
             Config.SyncAutoStart();
 
             IntPtr forceHandle = marshal.Handle;
@@ -431,7 +400,7 @@ namespace SancBrightness
 
             tray.Icon = trayIcon;
             tray.ContextMenuStrip = menu;
-            tray.Text = "SANC 亮度调节";
+            tray.Text = "SANC 便携屏控制";
             tray.Visible = true;
             tray.MouseClick += delegate(object s, MouseEventArgs e)
             {
@@ -462,7 +431,7 @@ namespace SancBrightness
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             SystemEvents.SessionSwitch += OnSessionSwitch;
 
-            RefreshBrightnessInternal(false);
+            RefreshAllFromHardwareInternal(false);
 
             if (startHidden)
             {
@@ -499,6 +468,9 @@ namespace SancBrightness
             statusItem = new ToolStripMenuItem("当前亮度：--");
             statusItem.Enabled = false;
 
+            volumeStatusItem = new ToolStripMenuItem("当前音量：--");
+            volumeStatusItem.Enabled = false;
+
             openItem = new ToolStripMenuItem("打开控制面板");
             openItem.Font = new Font(openItem.Font, FontStyle.Bold);
             openItem.Click += delegate { ShowMain(); };
@@ -515,6 +487,12 @@ namespace SancBrightness
             minusItem = new ToolStripMenuItem("亮度 -10%");
             minusItem.Click += delegate { StepBrightness(-10); };
 
+            volPlusItem = new ToolStripMenuItem("音量 +10%");
+            volPlusItem.Click += delegate { StepVolume(10); };
+
+            volMinusItem = new ToolStripMenuItem("音量 -10%");
+            volMinusItem.Click += delegate { StepVolume(-10); };
+
             autoItem = new ToolStripMenuItem("开机自动恢复（后台托盘）");
             autoItem.Click += delegate { SetAutoStart(!Config.AutoStart); };
 
@@ -523,14 +501,15 @@ namespace SancBrightness
 
             menu.Items.AddRange(new ToolStripItem[]
             {
-                openItem, statusItem, applyItem, refreshItem,
+                openItem, statusItem, volumeStatusItem, applyItem, refreshItem,
                 new ToolStripSeparator(), plusItem, minusItem,
+                new ToolStripSeparator(), volPlusItem, volMinusItem,
                 new ToolStripSeparator(), autoItem,
                 new ToolStripSeparator(), exitItem
             });
             menu.Opening += delegate
             {
-                RefreshBrightnessInternal(false);
+                RefreshAllFromHardwareInternal(false);
                 UpdateUi();
             };
         }
@@ -538,17 +517,23 @@ namespace SancBrightness
         void UpdateUi()
         {
             string tip = connected
-                ? string.Format("SANC 亮度 {0}%{1}", current, Config.AutoStart ? " · 自动恢复" : "")
+                ? string.Format("SANC 便携屏控制 · 亮度 {0}%{1}", current, Config.AutoStart ? " · 自动恢复" : "")
                 : "SANC 屏幕未连接";
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             tray.Text = tip;
 
+            int vol = FeatureValue(0x62);
+            bool hasVol = connected && vol >= 0;
+
             statusItem.Text = connected ? string.Format("当前亮度：{0}%", current) : "未检测到 SANC 屏幕";
-            applyItem.Text = string.Format("立即恢复目标设置（亮度 {0}%）", Config.Target);
+            volumeStatusItem.Text = hasVol ? string.Format("当前音量：{0}%", vol) : "当前音量：--";
+            applyItem.Text = string.Format("立即恢复目标设置（亮度 {0}% / 音量 {1}%）", Config.Target, Config.Volume);
             applyItem.Enabled = connected;
             refreshItem.Enabled = true;
             plusItem.Enabled = connected && current < max;
             minusItem.Enabled = connected && current > 0;
+            volPlusItem.Enabled = hasVol && vol < 100;
+            volMinusItem.Enabled = hasVol && vol > 0;
             autoItem.Checked = Config.AutoStart;
         }
 
@@ -561,7 +546,7 @@ namespace SancBrightness
         void RefreshBrightnessInternal(bool announce)
         {
             int cur, mx; string dev;
-            if (RtdDdc.TryRead(out cur, out mx, out dev))
+            if (RtdDdc.TryReadBrightness(out cur, out mx, out dev))
             {
                 connected = true;
                 current = cur;
@@ -609,39 +594,21 @@ namespace SancBrightness
 
         public void SetBrightness(int value)
         {
-            if (value < 0) value = 0;
-            if (value > 100) value = 100;
-            int ok;
-            if (!RtdDdc.SetAll(value, out ok) || ok <= 0)
-            {
-                RefreshBrightnessInternal(false);
-                return;
-            }
-            connected = true;
-            current = value;
-            if (fullState != null)
-            {
-                fullState.Has[0x10] = true;
-                fullState.Cur[0x10] = value;
-            }
-            Config.Target = value;
-            Config.Save();
-            RefreshBrightnessInternal(false);
+            SetFeature(0x10, value);
         }
 
         public void SetFeature(byte code, int value)
         {
-            if (code == 0x10)
+            if (code == 0x14)
             {
-                SetBrightness(value);
-                return;
+                if (value != 5 && value != 8 && value != 11) return;
             }
-            if (value < 0) value = 0;
-            if (fullState != null && fullState.Has[code])
+            else
             {
-                int mx = fullState.Max[code];
-                if (mx > 0 && value > mx) value = mx;
+                if (value < 0) value = 0;
+                if (value > 100) value = 100;
             }
+
             int rb;
             if (!RtdDdc.SetFeature(code, value, out rb))
             {
@@ -655,33 +622,15 @@ namespace SancBrightness
             {
                 RefreshAllFromHardwareInternal(false);
             }
-            if (fullState != null)
+            else
             {
                 fullState.Has[code] = true;
                 fullState.Cur[code] = actual;
+                if (fullState.Max[code] <= 0) fullState.Max[code] = code == 0x14 ? 11 : 100;
             }
+            if (code == 0x10) current = actual;
             UpdateUi();
             FireStateChanged();
-        }
-
-        public void ResetAdvancedDefaults()
-        {
-            if (fullState == null) RefreshAllFromHardwareInternal(false);
-            if (fullState == null) return;
-
-            byte[] codes = new byte[] { 0x16, 0x18, 0x1A, 0x6C, 0x6E, 0x70, 0x87 };
-            int[] defaults = new int[] { 50, 50, 50, 80, 80, 80, 2 };
-            List<byte> writeCodes = new List<byte>();
-            List<int> writeValues = new List<int>();
-            for (int i = 0; i < codes.Length; i++)
-            {
-                if (!fullState.Has[codes[i]]) continue;
-                writeCodes.Add(codes[i]);
-                writeValues.Add(defaults[i]);
-                Config.SetTarget(codes[i], defaults[i]);
-            }
-            if (writeCodes.Count > 0) RtdDdc.SetMany(writeCodes, writeValues);
-            RefreshAllFromHardwareInternal(false);
         }
 
         public bool ApplyTargetNow()
@@ -705,7 +654,7 @@ namespace SancBrightness
 
             List<byte> codes = new List<byte>();
             List<int> values = new List<int>();
-            RtdDdc.BuildManagedBatch(st, codes, values);
+            RtdDdc.BuildRestoreBatch(st, codes, values);
             if (codes.Count > 0)
             {
                 RtdDdc.SetMany(codes, values);
@@ -723,7 +672,7 @@ namespace SancBrightness
             }
             UpdateUi();
             FireStateChanged();
-            return connected && current == Config.Target && (fullState == null || RtdDdc.AllManagedApplied(fullState));
+            return connected && current == Config.Target && (fullState == null || RtdDdc.AllApplied(fullState));
         }
 
         public void StepBrightness(int delta)
@@ -732,13 +681,28 @@ namespace SancBrightness
             if (!connected || baseValue < 0)
             {
                 int cur, mx; string dev;
-                if (!RtdDdc.TryRead(out cur, out mx, out dev)) { RefreshBrightnessInternal(false); return; }
+                if (!RtdDdc.TryReadBrightness(out cur, out mx, out dev)) { RefreshBrightnessInternal(false); return; }
                 baseValue = cur;
             }
             int next = baseValue + delta;
             if (next < 0) next = 0;
             if (next > 100) next = 100;
             SetBrightness(next);
+        }
+
+        public void StepVolume(int delta)
+        {
+            int baseValue = FeatureValue(0x62);
+            if (!connected || baseValue < 0)
+            {
+                RefreshAllFromHardwareInternal(false);
+                baseValue = FeatureValue(0x62);
+                if (!connected || baseValue < 0) return;
+            }
+            int next = baseValue + delta;
+            if (next < 0) next = 0;
+            if (next > 100) next = 100;
+            SetFeature(0x62, next);
         }
 
         public void SetAutoStart(bool on)
@@ -756,11 +720,10 @@ namespace SancBrightness
             RefreshAllFromHardwareInternal(true);
         }
 
-        // 睡眠唤醒 / 屏幕重新接入 / 解锁后：恢复所有已设置的目标值
         void RestoreAfterEventCore()
         {
             int cur, mx; string dev;
-            if (!RtdDdc.TryRead(out cur, out mx, out dev))
+            if (!RtdDdc.TryReadBrightness(out cur, out mx, out dev))
             {
                 RefreshBrightnessInternal(false);
                 return;
@@ -797,7 +760,7 @@ namespace SancBrightness
         {
             try
             {
-                tray.ShowBalloonTip(1800, "SANC 亮度调节", "程序已隐藏到托盘，仍在后台保持亮度与显示设置。右键托盘图标可退出。", ToolTipIcon.Info);
+                tray.ShowBalloonTip(1800, "SANC 便携屏控制", "程序已隐藏到托盘，仍在后台保持亮度、音量、对比度与色彩预设。右键托盘图标可退出。", ToolTipIcon.Info);
             }
             catch { }
         }
@@ -850,36 +813,25 @@ namespace SancBrightness
     internal sealed class MainForm : Form
     {
         readonly TrayContext ctx;
-        readonly TrackBar brightnessSlider = new TrackBar();
+        readonly Panel scrollPanel = new Panel();
+        readonly Label titleLabel = new Label();
+        readonly Label subLabel = new Label();
+        readonly Label brightnessName = new Label();
         readonly Label brightnessValue = new Label();
         readonly Label statusLabel = new Label();
         readonly Label autoHint = new Label();
         readonly CheckBox autoBox = new CheckBox();
         readonly Button refreshBtn = new Button();
-        readonly Panel extraPanel = new Panel();
-        readonly Button advancedToggle = new Button();
-        readonly Panel advancedPanel = new Panel();
 
+        readonly TrackBar brightnessSlider = new TrackBar();
         readonly TrackBar contrastSlider = new TrackBar();
         readonly Label contrastValue = new Label();
         readonly TrackBar volumeSlider = new TrackBar();
         readonly Label volumeValue = new Label();
+        readonly Label contrastName = new Label();
+        readonly Label volumeName = new Label();
+        readonly Label presetName = new Label();
         readonly ComboBox presetCombo = new ComboBox();
-
-        readonly TrackBar rgainSlider = new TrackBar();
-        Label rgainValue;
-        readonly TrackBar ggainSlider = new TrackBar();
-        Label ggainValue;
-        readonly TrackBar bgainSlider = new TrackBar();
-        Label bgainValue;
-        readonly TrackBar rblackSlider = new TrackBar();
-        Label rblackValue;
-        readonly TrackBar gblackSlider = new TrackBar();
-        Label gblackValue;
-        readonly TrackBar bblackSlider = new TrackBar();
-        Label bblackValue;
-        readonly TrackBar sharpSlider = new TrackBar();
-        Label sharpValue;
 
         readonly System.Windows.Forms.Timer applyTimer = new System.Windows.Forms.Timer();
         byte pendingCode = 0;
@@ -894,7 +846,7 @@ namespace SancBrightness
         };
 
         bool suppress = false;
-        bool advancedExpanded = false;
+        bool layouting = false;
         readonly float uiScale;
         public bool ForceClose = false;
 
@@ -908,102 +860,86 @@ namespace SancBrightness
             AutoScaleMode = AutoScaleMode.None;
             Text = "SANC 便携屏控制";
             Icon = IconLoader.Load(Size.Empty);
-            ClientSize = new Size(D(460), D(438));
+            ClientSize = new Size(D(480), D(420));
+            MinimumSize = new Size(D(300), D(240));
             StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             BackColor = Color.FromArgb(246, 247, 249);
             Font = new Font("Microsoft YaHei UI", 9F);
+            DoubleBuffered = true;
 
-            Label title = new Label();
-            title.Text = "SANC 便携屏控制";
-            title.Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold);
-            title.ForeColor = Color.FromArgb(31, 41, 55);
-            title.AutoSize = true;
-            title.Location = new Point(D(24), D(14));
-            Controls.Add(title);
+            scrollPanel.Dock = DockStyle.Fill;
+            scrollPanel.AutoScroll = true;
+            scrollPanel.BackColor = Color.FromArgb(246, 247, 249);
+            scrollPanel.Resize += delegate { LayoutControls(); };
+            Controls.Add(scrollPanel);
 
-            Label sub = new Label();
-            sub.Text = "Realtek RTD · USB-C 一线通 · v1.1.0";
-            sub.Font = new Font("Microsoft YaHei UI", 9F);
-            sub.ForeColor = Color.FromArgb(107, 114, 128);
-            sub.AutoSize = true;
-            sub.Location = new Point(D(26), D(48));
-            Controls.Add(sub);
+            titleLabel.Text = "SANC 便携屏控制";
+            titleLabel.Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold);
+            titleLabel.ForeColor = Color.FromArgb(31, 41, 55);
+            titleLabel.AutoSize = true;
+            scrollPanel.Controls.Add(titleLabel);
 
-            brightnessValue.Text = "--";
-            brightnessValue.Font = new Font("Microsoft YaHei UI", 30F, FontStyle.Bold);
-            brightnessValue.ForeColor = Color.FromArgb(31, 41, 55);
-            brightnessValue.TextAlign = ContentAlignment.MiddleRight;
-            brightnessValue.Location = new Point(D(290), D(8));
-            brightnessValue.Size = new Size(D(146), D(60));
-            Controls.Add(brightnessValue);
+            subLabel.Text = "Realtek RTD · USB-C 一线通 · v1.2.0";
+            subLabel.Font = new Font("Microsoft YaHei UI", 9F);
+            subLabel.ForeColor = Color.FromArgb(107, 114, 128);
+            subLabel.AutoSize = true;
+            scrollPanel.Controls.Add(subLabel);
 
-            StyleSlider(brightnessSlider, D(20), D(80), D(420), D(44));
+            brightnessName.Text = "亮度";
+            StyleRowName(brightnessName);
+            scrollPanel.Controls.Add(brightnessName);
+
+            StyleSlider(brightnessSlider);
             brightnessSlider.ValueChanged += delegate
             {
                 brightnessValue.Text = brightnessSlider.Value + "%";
                 if (suppress) return;
                 QueueSetting(0x10, brightnessSlider.Value);
             };
-            Controls.Add(brightnessSlider);
+            scrollPanel.Controls.Add(brightnessSlider);
 
-            Label zero = new Label();
-            zero.Text = "0";
-            zero.ForeColor = Color.FromArgb(156, 163, 175);
-            zero.AutoSize = true;
-            zero.Location = new Point(D(24), D(124));
-            Controls.Add(zero);
+            StyleRowValue(brightnessValue);
+            scrollPanel.Controls.Add(brightnessValue);
 
-            Label hundred = new Label();
-            hundred.Text = "100";
-            hundred.ForeColor = Color.FromArgb(156, 163, 175);
-            hundred.AutoSize = true;
-            hundred.Location = new Point(D(398), D(124));
-            Controls.Add(hundred);
+            volumeName.Text = "音量";
+            StyleRowName(volumeName);
+            scrollPanel.Controls.Add(volumeName);
 
-            Panel divider = new Panel();
-            divider.BackColor = Color.FromArgb(229, 231, 235);
-            divider.Location = new Point(D(24), D(146));
-            divider.Size = new Size(D(412), D(1));
-            Controls.Add(divider);
-
-            extraPanel.Location = new Point(0, D(154));
-            extraPanel.Size = new Size(D(460), D(118));
-            extraPanel.BackColor = Color.Transparent;
-            Controls.Add(extraPanel);
-
-            Label contrastName = MakeRowName("对比度", 24, 2);
-            extraPanel.Controls.Add(contrastName);
-            StyleSlider(contrastSlider, D(100), D(-2), D(280), D(36));
-            contrastSlider.ValueChanged += delegate
-            {
-                contrastValue.Text = contrastSlider.Value + "%";
-                if (suppress) return;
-                QueueSetting(0x12, contrastSlider.Value);
-            };
-            extraPanel.Controls.Add(contrastSlider);
-            contrastValue = MakeRowValue(390, 2);
-            extraPanel.Controls.Add(contrastValue);
-
-            Label volumeName = MakeRowName("音量", 24, 40);
-            extraPanel.Controls.Add(volumeName);
-            StyleSlider(volumeSlider, D(100), D(36), D(280), D(36));
+            StyleSlider(volumeSlider);
             volumeSlider.ValueChanged += delegate
             {
                 volumeValue.Text = volumeSlider.Value + "%";
                 if (suppress) return;
                 QueueSetting(0x62, volumeSlider.Value);
             };
-            extraPanel.Controls.Add(volumeSlider);
-            volumeValue = MakeRowValue(390, 40);
-            extraPanel.Controls.Add(volumeValue);
+            scrollPanel.Controls.Add(volumeSlider);
 
-            Label presetName = MakeRowName("色彩预设", 24, 79);
-            extraPanel.Controls.Add(presetName);
+            StyleRowValue(volumeValue);
+            scrollPanel.Controls.Add(volumeValue);
+
+            contrastName.Text = "对比度";
+            StyleRowName(contrastName);
+            scrollPanel.Controls.Add(contrastName);
+
+            StyleSlider(contrastSlider);
+            contrastSlider.ValueChanged += delegate
+            {
+                contrastValue.Text = contrastSlider.Value + "%";
+                if (suppress) return;
+                QueueSetting(0x12, contrastSlider.Value);
+            };
+            scrollPanel.Controls.Add(contrastSlider);
+
+            StyleRowValue(contrastValue);
+            scrollPanel.Controls.Add(contrastValue);
+
+            presetName.Text = "色彩预设";
+            StyleRowName(presetName);
+            scrollPanel.Controls.Add(presetName);
+
             presetCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-            presetCombo.Location = new Point(D(100), D(75));
-            presetCombo.Size = new Size(D(220), D(26));
             presetCombo.Items.AddRange(new object[] { PresetNames[0], PresetNames[1], PresetNames[2] });
             presetCombo.SelectedIndexChanged += delegate
             {
@@ -1011,89 +947,32 @@ namespace SancBrightness
                 int idx = presetCombo.SelectedIndex;
                 if (idx >= 0 && idx < PresetCodes.Length) QueueSetting(0x14, PresetCodes[idx]);
             };
-            extraPanel.Controls.Add(presetCombo);
-
-            Label presetHint = new Label();
-            presetHint.Text = "显示器色彩预设";
-            presetHint.ForeColor = Color.FromArgb(156, 163, 175);
-            presetHint.Font = new Font("Microsoft YaHei UI", 8F);
-            presetHint.AutoSize = true;
-            presetHint.Location = new Point(D(330), D(80));
-            extraPanel.Controls.Add(presetHint);
-
-            advancedToggle.Text = "▸ 高级设置";
-            advancedToggle.TextAlign = ContentAlignment.MiddleLeft;
-            advancedToggle.Location = new Point(D(20), D(272));
-            advancedToggle.Size = new Size(D(132), D(28));
-            advancedToggle.FlatStyle = FlatStyle.Flat;
-            advancedToggle.FlatAppearance.BorderColor = Color.FromArgb(209, 213, 219);
-            advancedToggle.BackColor = Color.White;
-            advancedToggle.ForeColor = Color.FromArgb(31, 41, 55);
-            advancedToggle.Click += delegate { ToggleAdvanced(); };
-            Controls.Add(advancedToggle);
-
-            advancedPanel.Location = new Point(0, D(304));
-            advancedPanel.Size = new Size(D(460), D(300));
-            advancedPanel.BackColor = Color.Transparent;
-            advancedPanel.Visible = false;
-            Controls.Add(advancedPanel);
-
-            AddAdvancedSlider(0, "红色增益", 0x16, rgainSlider);
-            AddAdvancedSlider(32, "绿色增益", 0x18, ggainSlider);
-            AddAdvancedSlider(64, "蓝色增益", 0x1A, bgainSlider);
-            AddAdvancedSlider(96, "红色黑位", 0x6C, rblackSlider);
-            AddAdvancedSlider(128, "绿色黑位", 0x6E, gblackSlider);
-            AddAdvancedSlider(160, "蓝色黑位", 0x70, bblackSlider);
-            AddAdvancedSlider(192, "锐度", 0x87, sharpSlider);
-
-            Button resetAdvancedBtn = new Button();
-            resetAdvancedBtn.Text = "恢复高级默认（50/50/50 · 80/80/80 · 锐度 2）";
-            resetAdvancedBtn.Location = new Point(D(24), D(238));
-            resetAdvancedBtn.Size = new Size(D(412), D(30));
-            resetAdvancedBtn.FlatStyle = FlatStyle.Flat;
-            resetAdvancedBtn.FlatAppearance.BorderColor = Color.FromArgb(209, 213, 219);
-            resetAdvancedBtn.BackColor = Color.White;
-            resetAdvancedBtn.ForeColor = Color.FromArgb(31, 41, 55);
-            resetAdvancedBtn.Click += delegate { ctx.ResetAdvancedDefaults(); };
-            advancedPanel.Controls.Add(resetAdvancedBtn);
-
-            Label advHint = new Label();
-            advHint.Text = "修改过的项目会保存为目标值，并在开机、唤醒或屏幕重新接入后自动恢复。";
-            advHint.ForeColor = Color.FromArgb(107, 114, 128);
-            advHint.Font = new Font("Microsoft YaHei UI", 8F);
-            advHint.AutoSize = true;
-            advHint.Location = new Point(D(26), D(274));
-            advancedPanel.Controls.Add(advHint);
+            scrollPanel.Controls.Add(presetCombo);
 
             autoBox.Text = "开机自动恢复（登录后在托盘后台运行）";
             autoBox.AutoSize = true;
-            autoBox.Location = new Point(D(24), D(306));
             autoBox.ForeColor = Color.FromArgb(31, 41, 55);
             autoBox.CheckedChanged += OnAutoChanged;
-            Controls.Add(autoBox);
+            scrollPanel.Controls.Add(autoBox);
 
             autoHint.Text = "";
             autoHint.ForeColor = Color.FromArgb(107, 114, 128);
             autoHint.Font = new Font("Microsoft YaHei UI", 8.5F);
             autoHint.AutoSize = true;
-            autoHint.Location = new Point(D(44), D(330));
-            Controls.Add(autoHint);
+            scrollPanel.Controls.Add(autoHint);
 
             statusLabel.Text = "";
             statusLabel.AutoSize = true;
             statusLabel.ForeColor = Color.FromArgb(107, 114, 128);
-            statusLabel.Location = new Point(D(24), D(358));
-            Controls.Add(statusLabel);
+            scrollPanel.Controls.Add(statusLabel);
 
             refreshBtn.Text = "刷新当前状态";
-            refreshBtn.Location = new Point(D(24), D(386));
-            refreshBtn.Size = new Size(D(120), D(32));
             refreshBtn.FlatStyle = FlatStyle.Flat;
             refreshBtn.FlatAppearance.BorderColor = Color.FromArgb(209, 213, 219);
             refreshBtn.BackColor = Color.White;
             refreshBtn.ForeColor = Color.FromArgb(31, 41, 55);
             refreshBtn.Click += delegate { ctx.RefreshFromHardware(); };
-            Controls.Add(refreshBtn);
+            scrollPanel.Controls.Add(refreshBtn);
 
             applyTimer.Interval = 140;
             applyTimer.Tick += delegate
@@ -1106,12 +985,13 @@ namespace SancBrightness
             };
 
             ctx.StateChanged += OnContextStateChanged;
-            Load += delegate { SyncFromContext(); };
+            Load += delegate { LayoutControls(); SyncFromContext(); };
             FormClosing += OnFormClosing;
             FormClosed += delegate { ctx.StateChanged -= OnContextStateChanged; applyTimer.Stop(); };
+            LayoutControls();
         }
 
-        void StyleSlider(TrackBar tb, int x, int y, int w, int h)
+        void StyleSlider(TrackBar tb)
         {
             tb.Minimum = 0;
             tb.Maximum = 100;
@@ -1119,68 +999,77 @@ namespace SancBrightness
             tb.LargeChange = 10;
             tb.TickStyle = TickStyle.None;
             tb.AutoSize = false;
-            tb.Location = new Point(x, y);
-            tb.Size = new Size(w, h);
         }
 
-        Label MakeRowName(string text, int x, int y)
+        void StyleRowName(Label l)
         {
-            Label l = new Label();
-            l.Text = text;
             l.AutoSize = true;
             l.ForeColor = Color.FromArgb(31, 41, 55);
-            l.Location = new Point(D(x), D(y));
-            return l;
         }
 
-        Label MakeRowValue(int x, int y)
+        void StyleRowValue(Label l)
         {
-            Label l = new Label();
             l.Text = "--";
             l.ForeColor = Color.FromArgb(31, 41, 55);
             l.TextAlign = ContentAlignment.MiddleRight;
             l.AutoSize = false;
-            l.Location = new Point(D(x), D(y));
             l.Size = new Size(D(48), D(20));
-            return l;
         }
 
-        void AddAdvancedSlider(int y, string name, byte code, TrackBar tb)
+        void LayoutControls()
         {
-            Label n = MakeRowName(name, 24, y + 2);
-            advancedPanel.Controls.Add(n);
-
-            Label v = MakeRowValue(390, y + 2);
-            advancedPanel.Controls.Add(v);
-            if (code == 0x16) rgainValue = v;
-            else if (code == 0x18) ggainValue = v;
-            else if (code == 0x1A) bgainValue = v;
-            else if (code == 0x6C) rblackValue = v;
-            else if (code == 0x6E) gblackValue = v;
-            else if (code == 0x70) bblackValue = v;
-            else if (code == 0x87) sharpValue = v;
-
-            StyleSlider(tb, D(100), D(y - 2), D(280), D(36));
-            tb.ValueChanged += delegate
+            if (layouting) return;
+            layouting = true;
+            try
             {
-                v.Text = tb.Value + (code == 0x87 ? "/" + tb.Maximum : "%");
-                if (suppress) return;
-                QueueSetting(code, tb.Value);
-            };
-            advancedPanel.Controls.Add(tb);
-        }
+                int viewW = scrollPanel.ClientSize.Width;
+                int contentW = Math.Max(D(420), viewW);
+                int rowSliderX = D(100);
+                int valueX = contentW - D(72);
+                int rowSliderW = Math.Max(D(140), contentW - rowSliderX - D(24) - D(60));
 
-        void ToggleAdvanced()
-        {
-            advancedExpanded = !advancedExpanded;
-            advancedPanel.Visible = advancedExpanded;
-            int shift = advancedExpanded ? D(306) : 0;
-            autoBox.Top = D(306) + shift;
-            autoHint.Top = D(330) + shift;
-            statusLabel.Top = D(358) + shift;
-            refreshBtn.Top = D(386) + shift;
-            ClientSize = new Size(D(460), D(438) + shift);
-            advancedToggle.Text = advancedExpanded ? "▾ 高级设置" : "▸ 高级设置";
+                titleLabel.Location = new Point(D(24), D(14));
+                subLabel.Location = new Point(D(26), D(48));
+
+                int rowY = 86;
+                int rowStep = 42;
+
+                brightnessName.Location = new Point(D(24), D(rowY + 6));
+                brightnessSlider.Location = new Point(rowSliderX, D(rowY));
+                brightnessSlider.Size = new Size(rowSliderW, D(36));
+                brightnessValue.Location = new Point(valueX, D(rowY + 6));
+
+                volumeName.Location = new Point(D(24), D(rowY + rowStep + 6));
+                volumeSlider.Location = new Point(rowSliderX, D(rowY + rowStep));
+                volumeSlider.Size = new Size(rowSliderW, D(36));
+                volumeValue.Location = new Point(valueX, D(rowY + rowStep + 6));
+
+                contrastName.Location = new Point(D(24), D(rowY + rowStep * 2 + 6));
+                contrastSlider.Location = new Point(rowSliderX, D(rowY + rowStep * 2));
+                contrastSlider.Size = new Size(rowSliderW, D(36));
+                contrastValue.Location = new Point(valueX, D(rowY + rowStep * 2 + 6));
+
+                presetName.Location = new Point(D(24), D(rowY + rowStep * 3 + 6));
+                presetCombo.Location = new Point(rowSliderX, D(rowY + rowStep * 3));
+                presetCombo.Size = new Size(Math.Max(D(160), contentW - rowSliderX - D(24)), D(26));
+
+                autoBox.Location = new Point(D(24), D(254));
+                autoHint.Location = new Point(D(44), D(278));
+                statusLabel.Location = new Point(D(24), D(306));
+                refreshBtn.Location = new Point(D(24), D(334));
+                refreshBtn.Size = new Size(D(120), D(32));
+
+                brightnessSlider.TabIndex = 0;
+                volumeSlider.TabIndex = 1;
+                contrastSlider.TabIndex = 2;
+                presetCombo.TabIndex = 3;
+                autoBox.TabIndex = 4;
+                refreshBtn.TabIndex = 5;
+
+                Size min = new Size(contentW, D(388));
+                if (scrollPanel.AutoScrollMinSize != min) scrollPanel.AutoScrollMinSize = min;
+            }
+            finally { layouting = false; }
         }
 
         void QueueSetting(byte code, int value)
@@ -1189,25 +1078,6 @@ namespace SancBrightness
             pendingValue = value;
             applyTimer.Stop();
             applyTimer.Start();
-        }
-
-        void SyncExtra(byte code, TrackBar tb, Label valueLabel, bool percent)
-        {
-            bool has = ctx.Connected && ctx.HasFeature(code);
-            tb.Enabled = has;
-            if (!has)
-            {
-                valueLabel.Text = "--";
-                return;
-            }
-            int mx = ctx.FeatureMax(code);
-            if (mx < 1) mx = 1;
-            if (tb.Maximum != mx) tb.Maximum = mx;
-            int val = ctx.FeatureValue(code);
-            if (val < 0) val = 0;
-            if (val > mx) val = mx;
-            tb.Value = val;
-            valueLabel.Text = percent ? (val + "%") : (val + "/" + mx);
         }
 
         int PresetIndex(int code)
@@ -1233,6 +1103,9 @@ namespace SancBrightness
             suppress = true;
             bool conn = ctx.Connected;
             brightnessSlider.Enabled = conn;
+            contrastSlider.Enabled = conn;
+            volumeSlider.Enabled = conn;
+            presetCombo.Enabled = conn;
             autoBox.Enabled = conn;
             autoBox.Checked = Config.AutoStart;
 
@@ -1249,18 +1122,10 @@ namespace SancBrightness
                 brightnessValue.Text = "--";
             }
 
-            SyncExtra(0x12, contrastSlider, contrastValue, true);
-            SyncExtra(0x62, volumeSlider, volumeValue, true);
-            SyncExtra(0x16, rgainSlider, rgainValue, true);
-            SyncExtra(0x18, ggainSlider, ggainValue, true);
-            SyncExtra(0x1A, bgainSlider, bgainValue, true);
-            SyncExtra(0x6C, rblackSlider, rblackValue, true);
-            SyncExtra(0x6E, gblackSlider, gblackValue, true);
-            SyncExtra(0x70, bblackSlider, bblackValue, true);
-            SyncExtra(0x87, sharpSlider, sharpValue, false);
+            SyncExtra(0x12, contrastSlider, contrastValue);
+            SyncExtra(0x62, volumeSlider, volumeValue);
 
             bool hasPreset = conn && ctx.HasFeature(0x14);
-            presetCombo.Enabled = hasPreset;
             if (hasPreset)
             {
                 int idx = PresetIndex(ctx.FeatureValue(0x14));
@@ -1275,11 +1140,30 @@ namespace SancBrightness
             UpdateTexts();
         }
 
+        void SyncExtra(byte code, TrackBar tb, Label valueLabel)
+        {
+            bool has = ctx.Connected && ctx.HasFeature(code);
+            tb.Enabled = has;
+            if (!has)
+            {
+                valueLabel.Text = "--";
+                return;
+            }
+            int val = ctx.FeatureValue(code);
+            if (val < 0) val = 0;
+            if (val > 100) val = 100;
+            tb.Value = val;
+            valueLabel.Text = val + "%";
+        }
+
         void UpdateTexts()
         {
             if (ctx.Connected)
             {
-                statusLabel.Text = string.Format("已连接 {0} · 当前亮度 {1}%", ctx.DeviceName, ctx.Current);
+                int contrast = ctx.FeatureValue(0x12);
+                int volume = ctx.FeatureValue(0x62);
+                statusLabel.Text = string.Format("已连接 {0} · 亮度 {1}% · 音量 {2}% · 对比度 {3}%",
+                    ctx.DeviceName, ctx.Current, volume >= 0 ? volume.ToString() : "--", contrast >= 0 ? contrast.ToString() : "--");
                 statusLabel.ForeColor = Color.FromArgb(22, 101, 52);
             }
             else
@@ -1289,7 +1173,7 @@ namespace SancBrightness
             }
             if (Config.AutoStart)
             {
-                autoHint.Text = string.Format("已开启：登录后后台运行，唤醒/接入自动恢复已设置项目（亮度 {0}%）", Config.Target);
+                autoHint.Text = "已开启：登录后后台运行，唤醒/接入自动恢复亮度、音量、对比度、色彩预设";
                 autoHint.ForeColor = Color.FromArgb(22, 101, 52);
             }
             else
@@ -1346,7 +1230,7 @@ namespace SancBrightness
             Application.SetCompatibleTextRenderingDefault(false);
 
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, "Local\\SancBrightness_SingleInstance", out createdNew))
+            using (Mutex mutex = new Mutex(true, "Local\\SancScreenControl_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -1355,7 +1239,7 @@ namespace SancBrightness
                 }
                 try
                 {
-                    using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SancBrightness_ShowEvent"))
+                    using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SancScreenControl_ShowEvent"))
                     {
                         Thread listener = new Thread(delegate()
                         {
@@ -1378,7 +1262,7 @@ namespace SancBrightness
                         {
                             try
                             {
-                                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancBrightness");
+                                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancScreenControl");
                                 Directory.CreateDirectory(d);
                                 File.AppendAllText(Path.Combine(d, "error.log"), DateTime.Now + "\r\n" + ex.ToString() + "\r\n\r\n");
                             }
@@ -1400,7 +1284,7 @@ namespace SancBrightness
             {
                 try
                 {
-                    EventWaitHandle ev = EventWaitHandle.OpenExisting("Local\\SancBrightness_ShowEvent");
+                    EventWaitHandle ev = EventWaitHandle.OpenExisting("Local\\SancScreenControl_ShowEvent");
                     ev.Set();
                     ev.Close();
                     return;
@@ -1417,16 +1301,16 @@ namespace SancBrightness
                 RtdDdc.MonitorState st = RtdDdc.ReadAll();
                 if (st != null && st.Has[0x10])
                 {
-                    if (RtdDdc.AllManagedApplied(st)) return 0;
+                    if (RtdDdc.AllApplied(st)) return 0;
                     List<byte> codes = new List<byte>();
                     List<int> values = new List<int>();
-                    RtdDdc.BuildManagedBatch(st, codes, values);
+                    RtdDdc.BuildRestoreBatch(st, codes, values);
                     if (codes.Count > 0)
                     {
                         RtdDdc.SetMany(codes, values);
                         Thread.Sleep(250);
                         RtdDdc.MonitorState st2 = RtdDdc.ReadAll();
-                        if (st2 != null && st2.Has[0x10] && RtdDdc.AllManagedApplied(st2)) return 0;
+                        if (st2 != null && st2.Has[0x10] && RtdDdc.AllApplied(st2)) return 0;
                     }
                 }
                 Thread.Sleep(500);

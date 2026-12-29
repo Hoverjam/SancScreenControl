@@ -14,19 +14,19 @@ if (-not (Test-Path -LiteralPath $csc)) {
 }
 
 $src = Join-Path $root 'src\Program.cs'
-$ico = Join-Path $root 'assets\SANC亮度调节.ico'
+$ico = Join-Path $root 'assets\SANC便携屏控制.ico'
 if (-not $OutFile) {
-    $outDir = Join-Path $root 'SANC亮度调节'
+    $outDir = Join-Path $root 'SANC便携屏控制'
     if (-not (Test-Path -LiteralPath $outDir)) {
         New-Item -ItemType Directory -Path $outDir | Out-Null
     }
-    $OutFile = Join-Path $outDir 'SANC亮度调节.exe'
+    $OutFile = Join-Path $outDir 'SANC便携屏控制.exe'
 }
 
 & $csc /nologo /target:winexe /platform:anycpu /codepage:65001 /optimize+ `
     "/out:$OutFile" `
     "/win32icon:$ico" `
-    "/resource:$ico,SancBrightness.app.ico" `
+    "/resource:$ico,SancScreenControl.app.ico" `
     /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
     $src
 if ($LASTEXITCODE -ne 0) {

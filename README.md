@@ -18,7 +18,7 @@
 
 ## 下载与使用
 
-前往 [Releases](https://github.com/Hoverjam/SancBrightness/releases) 下载最新版 `SANC亮度调节.exe`，双击运行即可。
+前往 [Releases](https://github.com/Hoverjam/SancBrightness/releases) 下载最新版 `SancBrightness.exe`（即程序本体，可自行改名为 `SANC亮度调节.exe` 使用），双击运行即可。
 
 基本流程：
 

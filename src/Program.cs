@@ -14,9 +14,9 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("SANC 便携屏控制")]
 [assembly: AssemblyDescription("SANC 便携屏亮度、音量、对比度、色彩预设控制与后台自动恢复工具")]
 [assembly: AssemblyCompany("Hoverjam")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
-[assembly: AssemblyInformationalVersion("v1.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyInformationalVersion("v1.3.0")]
 
 namespace SancScreenControl
 {
@@ -28,7 +28,7 @@ namespace SancScreenControl
         public static int Volume = 100;
         public static int Preset = 5;
 
-        static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancScreenControl");
+        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancScreenControl");
         static readonly string FilePath = Path.Combine(Dir, "config.ini");
         static readonly string LegacyFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SancBrightness", "config.ini");
         const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -134,6 +134,28 @@ namespace SancScreenControl
                     else if (key.GetValue(RunValueName) != null)
                         key.DeleteValue(RunValueName, false);
                 }
+            }
+            catch { }
+        }
+    }
+
+    internal static class AppLog
+    {
+        static readonly string LogPath = Path.Combine(Config.Dir, "events.log");
+
+        public static void Write(string message)
+        {
+            try
+            {
+                Directory.CreateDirectory(Config.Dir);
+                FileInfo fi = new FileInfo(LogPath);
+                if (fi.Exists && fi.Length > 131072)
+                {
+                    string oldPath = LogPath + ".old";
+                    if (File.Exists(oldPath)) File.Delete(oldPath);
+                    File.Move(LogPath, oldPath);
+                }
+                File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + "\r\n", Encoding.UTF8);
             }
             catch { }
         }
@@ -283,6 +305,23 @@ namespace SancScreenControl
             return ok;
         }
 
+        // 启动快速恢复：直接按配置写入四个目标通道，避免先读取再等待定时器。
+        public static bool QuickSetAll()
+        {
+            bool allOk = false;
+            ForEachRtd((dev, h) =>
+            {
+                if (allOk) return;
+                int ok = 0;
+                foreach (byte code in AllCodes)
+                {
+                    if (SetVCPFeature(h, code, (uint)Config.GetTarget(code))) ok++;
+                }
+                if (ok == AllCodes.Length) allOk = true;
+            });
+            return allOk;
+        }
+
         public static void BuildRestoreBatch(MonitorState st, List<byte> codes, List<int> values)
         {
             foreach (byte code in AllCodes)
@@ -354,8 +393,12 @@ namespace SancScreenControl
 
         MainForm form;
         readonly Icon trayIcon;
-        int retryLeft = 0;
+        int retryIndex = -1;
+        volatile bool suspended = false;
+        volatile bool shuttingDown = false;
         bool balloonShown = false;
+
+        static readonly int[] StartupRetryDelays = new int[] { 1, 600, 1200, 2500, 5000, 8000 };
 
         bool connected = false;
         int current = -1;
@@ -389,6 +432,7 @@ namespace SancScreenControl
 
         public TrayContext(bool startHidden)
         {
+            long startupTick = Environment.TickCount;
             Config.Load();
             Config.Save();
             Config.SyncAutoStart();
@@ -412,16 +456,31 @@ namespace SancScreenControl
             debounceTimer.Tick += delegate
             {
                 debounceTimer.Stop();
+                if (suspended || shuttingDown) return;
                 RestoreAfterEventCore();
             };
 
-            retryTimer.Interval = 900;
             retryTimer.Tick += delegate
             {
                 retryTimer.Stop();
-                if (ApplyTargetNow()) { retryLeft = 0; return; }
-                retryLeft--;
-                if (retryLeft > 0) retryTimer.Start();
+                if (suspended || shuttingDown) return;
+                if (ApplyTargetNowFast(startupTick))
+                {
+                    retryIndex = -1;
+                    return;
+                }
+                retryIndex++;
+                if (retryIndex < StartupRetryDelays.Length)
+                {
+                    if (retryIndex == 1) AppLog.Write("startup: monitor not ready, retry with backoff");
+                    retryTimer.Interval = StartupRetryDelays[retryIndex];
+                    retryTimer.Start();
+                }
+                else
+                {
+                    AppLog.Write("startup: restore gave up after retries");
+                    retryIndex = -1;
+                }
             };
 
             trimTimer.Interval = 5000;
@@ -430,12 +489,12 @@ namespace SancScreenControl
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             SystemEvents.SessionSwitch += OnSessionSwitch;
-
-            RefreshAllFromHardwareInternal(false);
+            SystemEvents.SessionEnding += OnSessionEnding;
 
             if (startHidden)
             {
-                retryLeft = 25;
+                retryIndex = 0;
+                retryTimer.Interval = StartupRetryDelays[0];
                 retryTimer.Start();
             }
             else
@@ -633,6 +692,28 @@ namespace SancScreenControl
             FireStateChanged();
         }
 
+        bool ApplyTargetNowFast(long startupTick)
+        {
+            if (!RtdDdc.QuickSetAll())
+            {
+                if (connected)
+                {
+                    connected = false;
+                    fullState = null;
+                    current = -1;
+                    deviceName = "";
+                    UpdateUi();
+                    FireStateChanged();
+                }
+                return false;
+            }
+            RefreshAllFromHardwareInternal(false);
+            int elapsed = (int)(Environment.TickCount - startupTick);
+            AppLog.Write(string.Format("startup: restored in {0}ms (b={1} vol={2} con={3} pre={4})",
+                elapsed, FeatureValue(0x10), FeatureValue(0x62), FeatureValue(0x12), FeatureValue(0x14)));
+            return true;
+        }
+
         public bool ApplyTargetNow()
         {
             RtdDdc.MonitorState st = RtdDdc.ReadAll();
@@ -722,36 +803,75 @@ namespace SancScreenControl
 
         void RestoreAfterEventCore()
         {
+            if (suspended || shuttingDown) return;
             int cur, mx; string dev;
             if (!RtdDdc.TryReadBrightness(out cur, out mx, out dev))
             {
                 RefreshBrightnessInternal(false);
                 return;
             }
-            ApplyTargetNow();
+            bool ok = ApplyTargetNow();
+            AppLog.Write(string.Format("event: restore {0} (b={1} vol={2} con={3} pre={4})",
+                ok ? "ok" : "pending", FeatureValue(0x10), FeatureValue(0x62), FeatureValue(0x12), FeatureValue(0x14)));
         }
 
         void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
         {
-            if (e.Mode == PowerModes.Resume) PostScheduleRestore();
+            if (e.Mode == PowerModes.Suspend)
+            {
+                suspended = true;
+                PostStopRestoreTimers();
+                AppLog.Write("power: suspend, restore timers stopped");
+            }
+            else if (e.Mode == PowerModes.Resume)
+            {
+                suspended = false;
+                PostScheduleRestore(2500);
+                AppLog.Write("power: resume, restore scheduled");
+            }
         }
 
         void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
-            PostScheduleRestore();
+            if (!suspended && !shuttingDown) PostScheduleRestore(1400);
         }
 
         void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
         {
-            if (e.Reason == SessionSwitchReason.SessionUnlock) PostScheduleRestore();
+            if (e.Reason == SessionSwitchReason.SessionUnlock && !suspended && !shuttingDown) PostScheduleRestore(1600);
         }
 
-        void PostScheduleRestore()
+        void OnSessionEnding(object sender, SessionEndingEventArgs e)
+        {
+            shuttingDown = true;
+            suspended = true;
+            PostStopRestoreTimers();
+            AppLog.Write("session: ending, restore timers stopped");
+        }
+
+        void PostStopRestoreTimers()
         {
             try
             {
                 if (marshal.IsHandleCreated)
-                    marshal.BeginInvoke((Action)delegate { debounceTimer.Stop(); debounceTimer.Start(); });
+                    marshal.BeginInvoke((Action)delegate { debounceTimer.Stop(); retryTimer.Stop(); });
+            }
+            catch { }
+        }
+
+        void PostScheduleRestore(int delayMs)
+        {
+            try
+            {
+                if (marshal.IsHandleCreated)
+                    marshal.BeginInvoke((Action)delegate
+                    {
+                        if (suspended || shuttingDown) return;
+                        if (debounceTimer.Enabled && debounceTimer.Interval > delayMs) return;
+                        debounceTimer.Stop();
+                        debounceTimer.Interval = delayMs;
+                        debounceTimer.Start();
+                    });
             }
             catch { }
         }
@@ -790,12 +910,16 @@ namespace SancScreenControl
 
         public void ExitApplication()
         {
+            shuttingDown = true;
+            suspended = true;
             debounceTimer.Stop();
             retryTimer.Stop();
             trimTimer.Stop();
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.SessionEnding -= OnSessionEnding;
+            AppLog.Write("app: exit");
             Config.Save();
             if (form != null)
             {
@@ -881,7 +1005,7 @@ namespace SancScreenControl
             titleLabel.AutoSize = true;
             scrollPanel.Controls.Add(titleLabel);
 
-            subLabel.Text = "Realtek RTD · USB-C 一线通 · v1.2.0";
+            subLabel.Text = "Realtek RTD · USB-C 一线通 · v1.3.0";
             subLabel.Font = new Font("Microsoft YaHei UI", 9F);
             subLabel.ForeColor = Color.FromArgb(107, 114, 128);
             subLabel.AutoSize = true;

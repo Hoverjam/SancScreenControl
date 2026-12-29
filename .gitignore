@@ -1,0 +1,7 @@
+# 编译产物（发布时作为 Release 附件上传）
+/SANC亮度调节/*.exe
+*.pdb
+*.user
+.vs/
+bin/
+obj/
